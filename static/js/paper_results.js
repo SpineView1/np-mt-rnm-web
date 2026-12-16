@@ -44,6 +44,11 @@
         meta.data.forEach(function (el, i) {
           var lo = ds.errLow[i], hi = ds.errHigh[i];
           if (lo == null || hi == null) return;
+          // Activations are bounded to [0, 1], so a symmetric mean +/- SD
+          // interval can run past an axis limit; clip it there, as the
+          // manuscript figures do, instead of drawing outside the plot area.
+          if (vScale.min != null) { lo = Math.max(lo, vScale.min); hi = Math.max(hi, vScale.min); }
+          if (vScale.max != null) { lo = Math.min(lo, vScale.max); hi = Math.min(hi, vScale.max); }
           var a = vScale.getPixelForValue(lo), b = vScale.getPixelForValue(hi), cap = ds.errCap || 3;
           ctx.beginPath();
           if (horizontal) {
@@ -157,8 +162,8 @@
                      x: { ticks: { autoSkip: false, maxRotation: 60, minRotation: 45 } } };
         o.plugins.tooltip = { callbacks: { label: function (ctx) {
           var reg = ctx.dataset.label, i = ctx.dataIndex;
-          var t = reg + ": " + ctx.parsed.y.toFixed(3) + " (95% CI " + p.ci_low[reg][i].toFixed(3) + "–" +
-            p.ci_high[reg][i].toFixed(3) + "; SD " + p.sd[reg][i].toFixed(3) + ")";
+          var t = reg + ": " + ctx.parsed.y.toFixed(3) + " (SD " + p.sd[reg][i].toFixed(3) +
+            "; 95% CI of the mean " + p.ci_low[reg][i].toFixed(3) + "–" + p.ci_high[reg][i].toFixed(3) + ")";
           if (reg === "Hyper" && p.q_nl_hl[i] != null) t += "; NL–HL q = " + p.q_nl_hl[i].toExponential(2);
           return t;
         } } };
@@ -168,8 +173,14 @@
           data: {
             labels: p.nodes,
             datasets: ["Hypo", "Normal", "Hyper"].map(function (reg) {
+              // Error bars are mean +/- 1 SD across the 100 randomized initial
+              // conditions, as the manuscript captions of Figs. 3-5A state. The
+              // bootstrap CI of the mean is in the tooltip; it is what the
+              // falsification forest plot and classification use.
               return { label: reg, data: p.series[reg], backgroundColor: C[reg],
-                       errLow: p.ci_low[reg], errHigh: p.ci_high[reg], errCap: 2 };
+                       errLow: p.series[reg].map(function (m, i) { return m - p.sd[reg][i]; }),
+                       errHigh: p.series[reg].map(function (m, i) { return m + p.sd[reg][i]; }),
+                       errCap: 2 };
             })
           },
           options: o
@@ -225,8 +236,9 @@
     document.getElementById("fals-summary").textContent = d.falsification_summary || "";
     var labels = rules.map(function (r) { return r.node; });
 
-    // (A) NL / HL mean activation with 95% CIs, as Figure_A_NL_HL_Parallel_v12.
-    var o = baseOpts("(A) Mean steady-state activation, NL and HL (95% CI of the mean)");
+    // (A) NL / HL mean activation with +/- 1 SD bars, as Figure_A_NL_HL_Parallel_v12
+    // and the manuscript caption of Fig. 5A. Bootstrap CIs are used in (C).
+    var o = baseOpts("(A) Mean steady-state activation, NL and HL (\u00b1 1 SD)");
     o.indexAxis = "y";
     o.plugins.legend = { display: true, position: "top" };
     o.scales = { x: { min: 0, max: 1, title: { display: true, text: "Mean steady-state activation (0–1)" } },
@@ -234,10 +246,12 @@
     chart("fals-profiles", { type: "bar", plugins: [errorBars],
       data: { labels: labels, datasets: [
         { label: "NL", data: rules.map(function (r) { return r.mean_normal; }), backgroundColor: FGREEN,
-          errLow: rules.map(function (r) { return r.nl_ci[0]; }), errHigh: rules.map(function (r) { return r.nl_ci[1]; }),
+          errLow: rules.map(function (r) { return r.mean_normal - r.nl_sd; }),
+          errHigh: rules.map(function (r) { return r.mean_normal + r.nl_sd; }),
           errColor: "rgb(0,87,15)", errCap: 2 },
         { label: "HL", data: rules.map(function (r) { return r.mean_hyper; }), backgroundColor: FRED,
-          errLow: rules.map(function (r) { return r.hl_ci[0]; }), errHigh: rules.map(function (r) { return r.hl_ci[1]; }),
+          errLow: rules.map(function (r) { return r.mean_hyper - r.hl_sd; }),
+          errHigh: rules.map(function (r) { return r.mean_hyper + r.hl_sd; }),
           errColor: "rgb(148,0,10)", errCap: 2 }
       ] }, options: o });
 
